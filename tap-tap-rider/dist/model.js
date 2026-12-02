@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const achievements = window.RiderAchievements;
+  const X = window.RiderExtras || null;
   const vehicles = [
     { id: "walk", name: "도보", cost: 0, speed: 5 },
     { id: "bike", name: "자전거", cost: 7500, speed: 10 },
@@ -123,12 +124,18 @@
   }
 
   function locateOrder(order, place) {
+    if (!order) return order;
     order.regionName = place.name;
     order.themeId = place.themeId;
     order.shop = shopName(place.name, order.food);
     const idx = Number.isInteger(order.homeIndex) ? ((order.homeIndex % place.homes.length) + place.homes.length) % place.homes.length : 0;
     order.homeIndex = idx;
     order.home = place.homes[idx];
+    if (Number.isInteger(order.bundleHomeIndex)) {
+      const bIdx = ((order.bundleHomeIndex % place.homes.length) + place.homes.length) % place.homes.length;
+      order.bundleHomeIndex = bIdx;
+      order.bundleHome = place.homes[bIdx];
+    }
     return order;
   }
 
@@ -136,7 +143,9 @@
     const name = cleanRegion(rawName);
     if (s.regionName === name) return false;
     s.regionName = name;
-    if (s.phase !== "result") locateOrder(s.order, placeFor(s.regionName, s.themeId));
+    const place = placeFor(s.regionName, s.themeId);
+    if (s.phase !== "result") locateOrder(s.order, place);
+    if (Array.isArray(s.offers)) s.offers.forEach(o => locateOrder(o, place));
     return true;
   }
 
@@ -144,7 +153,9 @@
     const t = themes.find(item => item.id === id);
     if (!t || s.themeId === id) return false;
     s.themeId = id;
-    if (s.phase !== "result") locateOrder(s.order, placeFor(s.regionName, s.themeId));
+    const place = placeFor(s.regionName, s.themeId);
+    if (s.phase !== "result") locateOrder(s.order, place);
+    if (Array.isArray(s.offers)) s.offers.forEach(o => locateOrder(o, place));
     return true;
   }
 
@@ -166,13 +177,16 @@
   }
   function rating(s) { return s.count ? s.stars / s.count : 5; }
   function vehicle(s) { return vehicles.find(x => x.id === s.vehicle) || vehicles[0]; }
-
-  function missionScale(s) {
+  function vehicleIndex(s) {
     let best = 0;
     for (let i = 0; i < vehicles.length; i++) {
       if (Array.isArray(s.owned) && s.owned.includes(vehicles[i].id)) best = i;
     }
-    return vehicleMissionScales[best] || 1;
+    return best;
+  }
+
+  function missionScale(s) {
+    return vehicleMissionScales[vehicleIndex(s)] || 1;
   }
 
   function buildDailyMissions(s, day) {
@@ -202,6 +216,7 @@
     }
     if (!Array.isArray(s.dailyFoods)) s.dailyFoods = [];
     if (!Array.isArray(s.codexClaimed)) s.codexClaimed = [];
+    if (X) X.ensureState(s);
   }
 
   function recordDailyMissionProgress(s, o) {
@@ -226,7 +241,7 @@
   }
 
   function premiumOffer(s, first) {
-    if (first || s.count <= 0) return false;
+    if (first || s.count <= 0 || s.rush) return false;
     if (!Number.isInteger(s.premiumCallsRemaining) || s.premiumCallsRemaining < 1 || s.premiumCallsRemaining > 10) {
       s.premiumCallsRemaining = 5 + roll(6);
     }
@@ -236,24 +251,92 @@
     return true;
   }
 
-  function offer(s, first = false) {
-    const [food, name] = foods[first ? 0 : roll(foods.length)];
-    const dist = first ? 0.8 : (5 + roll(22)) / 10;
+  function buildOrderObject(s, opts = {}) {
+    const first = !!opts.first;
+    const excludeFoods = opts.excludeFoods || [];
+    let foodTuple;
+    if (first) {
+      foodTuple = foods[0];
+    } else {
+      const pool = foods.filter(f => !excludeFoods.includes(f[0]));
+      const src = pool.length ? pool : foods;
+      foodTuple = src[roll(src.length)];
+    }
+    const [food, name] = foodTuple;
+    let dist = first ? 0.8 : (opts.short ? (4 + roll(8)) / 10 : opts.long ? (14 + roll(13)) / 10 : (5 + roll(22)) / 10);
+    if (s.rush) dist = (4 + roll(9)) / 10;
     const pick = first ? 0.20 : Math.min(0.55, dist * (0.2 + Math.random() * 0.18));
     const peak = calendar(s).peak, rain = s.rain, rate = rating(s);
     const base = Math.round((1760 + dist * 1380) / 100) * 100;
     const regularFare = Math.round(base * (peak ? 1.1 : 1) * (rain ? 1.25 : 1) * (0.85 + rate * 0.03) / 100) * 100;
-    const premium = premiumOffer(s, first);
-    const fare = premium ? regularFare * premiumMultiplier : regularFare;
+    const premium = opts.allowPremium ? premiumOffer(s, first) : false;
+    const special = (!premium && !first && opts.special && X?.specialTypes?.[opts.special]) ? opts.special : null;
+    const specialDef = special ? X.specialTypes[special] : null;
+    const fare = premium
+      ? regularFare * premiumMultiplier
+      : specialDef
+        ? Math.round(regularFare * specialDef.mult / 100) * 100
+        : regularFare;
     const floor = first ? 4 : 2 + roll(7), room = first ? 2 : 1 + roll(3);
     const place = placeFor(s.regionName, s.themeId);
-    return locateOrder({
-      id: ++s.serial, food, name, wrongFood: pickDifferentFood(food),
-      homeIndex: first ? 0 : roll(place.homes.length),
-      flat: floor * 100 + room, floor, dist, pick, fare, regularFare, premium, adUnlocked: false, base, peak, rain, rate,
-      wrong: false, mixed: false, start: 0, age: 0, fastLimit: Math.ceil(22 + dist * 47),
+    const homeIndex = first ? 0 : roll(place.homes.length);
+    const id = ++s.serial;
+    let fastLimit = Math.ceil(22 + dist * 47);
+    if (special === "express") fastLimit = Math.max(15, Math.round(fastLimit * (specialDef.limitScale || 0.84)));
+    if (special === "bundle") fastLimit = Math.ceil(fastLimit * 1.45);
+    const order = {
+      id, food, name, wrongFood: pickDifferentFood(food),
+      homeIndex, flat: floor * 100 + room, floor, dist, pick, fare, regularFare, premium, adUnlocked: false, base, peak, rain, rate,
+      special,
+      requestId: (!first && X) ? X.pickRequest(id).id : null,
+      requestMatched: null, requestTip: 0, review: null,
+      bundleLeg: special === "bundle" ? 1 : 0,
+      bundleTotalLegs: special === "bundle" ? 2 : 1,
+      bundleHomeIndex: special === "bundle" ? (homeIndex + 1 + roll(Math.max(1, place.homes.length - 1))) % place.homes.length : null,
+      bundleFlat: special === "bundle" ? ((2 + roll(6)) * 100 + (1 + roll(3))) : 0,
+      bundleFloor: 0,
+      bundleLegDist: special === "bundle" ? Math.max(0.35, Math.round((3 + roll(5)) / 10 * 10) / 10) : 0,
+      wrong: false, mixed: false, start: 0, age: 0, fastLimit,
       score: 0, paid: 0, fast: false, fixed: false, bonusRate: 0, combo: 0, regularLevel: 0
-    }, place);
+    };
+    if (order.bundleFlat) order.bundleFloor = Math.floor(order.bundleFlat / 100);
+    return locateOrder(order, place);
+  }
+
+  function offer(s, first = false) {
+    return buildOrderObject(s, { first, allowPremium: true });
+  }
+
+  function populateOffers(s, primary, first = false) {
+    if (!X || first || s.rush || s.count <= 0) {
+      s.offers = [primary];
+      s.selectedOfferIndex = 0;
+      return;
+    }
+    const used = [primary.food];
+    // Slot 2: short quick call or express/group special call
+    const special1 = Math.random() < 0.45 ? (Math.random() < 0.55 ? "express" : "group") : null;
+    const alt1 = buildOrderObject(s, { excludeFoods: used, short: !special1, special: special1, allowPremium: false });
+    used.push(alt1.food);
+    // Slot 3: bundle delivery (unlocked once moto+ owned) or high-paying long/group call
+    const canBundle = vehicleIndex(s) >= 4; // moto or higher
+    const special2 = canBundle && Math.random() < 0.5 ? "bundle" : (Math.random() < 0.4 ? "group" : null);
+    const alt2 = buildOrderObject(s, { excludeFoods: used, long: !special2, special: special2, allowPremium: false });
+    s.offers = [primary, alt1, alt2];
+    s.selectedOfferIndex = 0;
+  }
+
+  function selectOffer(s, index) {
+    if (s.phase !== "offer" || !Array.isArray(s.offers) || !s.offers[index]) return false;
+    s.selectedOfferIndex = index;
+    s.order = s.offers[index];
+    return true;
+  }
+
+  function ensureOffers(s) {
+    if (s.phase === "offer" && !s.rush && s.count > 0 && (!Array.isArray(s.offers) || s.offers.length < 2)) {
+      populateOffers(s, s.order, false);
+    }
   }
 
   function fresh() {
@@ -263,13 +346,22 @@
       owned: ["walk"], vehicle: "walk", speedGear: 0, tipGear: 0, navGear: 0, cookGear: 0,
       music: true, sfx: true, haptics: true, muted: false, minutes: initialMinute,
       rain: false, weatherBlock: Math.floor(initialMinute / 75), serial: 0,
-      phase: "offer", order: null, phaseTime: 0, progress: 0,
+      phase: "offer", order: null, offers: [], selectedOfferIndex: 0, phaseTime: 0, progress: 0,
       boostTime: 0, fever: 0, combo: 0, quick: 0, claimed: false,
       dailyDay: 1, dailyMissions: null, dailyFoods: [], codexClaimed: [],
-      history: [], lastResult: null, wait: 0, stats: null, achievements: null,
-      premiumCallsRemaining: null
+      history: [], lastResult: null, lastReview: null, wait: 0, stats: null, achievements: null,
+      premiumCallsRemaining: null,
+      perks: { autoPickup: false, elevatorPass: false, smartDoor: false },
+      perkEnabled: { autoPickup: true, elevatorPass: true, smartDoor: true },
+      ownedPets: [], pet: null, ownedCharms: [], charm: null, ownedSkins: ["default"], skin: "default",
+      attendance: { lastDate: "", streak: 0, totalDays: 0 },
+      agency: { staff: {}, vault: 0, lastTs: Date.now(), pendingOffline: 0, pendingMins: 0 },
+      rushBest: { earnings: 0, deliveries: 0, bestCombo: 0, vehicle: "", date: "" },
+      roadEvent: null, roadEventSpawnedLeg: "", bundleLegJustFinished: false,
+      rush: null, _normalBackup: null
     };
     s.order = offer(s, true);
+    s.offers = [s.order];
     achievements.initialize(s);
     ensureDailyMissions(s);
     return s;
@@ -280,6 +372,11 @@
       const saved = JSON.parse(localStorage.getItem(STORE));
       if (saved?.version === 1 && saved.order?.food && Array.isArray(saved.owned) && Number.isFinite(saved.money) && Array.isArray(saved.history)) {
         const state = Object.assign(fresh(), saved);
+        state.rush = null;
+        state._normalBackup = null;
+        state.roadEvent = null;
+        state.roadEventSpawnedLeg = "";
+        state.bundleLegJustFinished = false;
         if (state.phase !== "result" && state.order.premium && Number.isFinite(state.order.regularFare)) {
           state.order.fare = state.order.regularFare * premiumMultiplier;
         }
@@ -305,15 +402,34 @@
           state.order.wrongFood = pickDifferentFood(state.order.food);
         }
         locateOrder(state.order, place);
+        if (!Array.isArray(state.offers) || !state.offers.length) {
+          state.offers = [state.order];
+          state.selectedOfferIndex = 0;
+        } else {
+          state.offers.forEach(o => locateOrder(o, place));
+          if (!state.offers[state.selectedOfferIndex]) state.selectedOfferIndex = 0;
+          state.offers[state.selectedOfferIndex] = state.order;
+        }
         achievements.initialize(state);
         ensureDailyMissions(state);
+        if (X) X.applyOfflineEarnings(state);
         return state;
       }
     } catch {}
     return fresh();
   }
 
-  function save(s) { try { localStorage.setItem(STORE, JSON.stringify(s)); return true; } catch { return false; } }
+  function save(s) {
+    try {
+      const target = s.rush && s._normalBackup ? Object.assign({}, s, s._normalBackup) : s;
+      const copy = Object.assign({}, target, {
+        rush: null, _normalBackup: null, roadEvent: null, roadEventSpawnedLeg: "",
+        bundleLegJustFinished: false, lastRushSummary: null
+      });
+      localStorage.setItem(STORE, JSON.stringify(copy));
+      return true;
+    } catch { return false; }
+  }
   function reset(preservePrefs = true, prev = null) {
     const nextState = fresh();
     if (preservePrefs && prev) {
@@ -324,19 +440,30 @@
       nextState.haptics = prev.haptics !== false;
       nextState.muted = !!prev.muted;
       locateOrder(nextState.order, placeFor(nextState.regionName, nextState.themeId));
+      nextState.offers = [nextState.order];
     }
     save(nextState);
     return nextState;
   }
-  function phase(s, name) { s.phase = name; s.phaseTime = 0; }
+  function phase(s, name) {
+    s.phase = name;
+    s.phaseTime = 0;
+    if (name !== "toShop" && name !== "toHome") s.roadEvent = null;
+  }
   function traveling(s) { return s.phase === "toShop" || s.phase === "toHome"; }
 
   function start(s) {
     if (s.phase !== "offer" || !s.gender || (s.order.premium && !s.order.adUnlocked)) return false;
     s.order.start = s.minutes; s.order.age = 0;
-    s.order.mixed = s.count > 0 && Math.random() < 0.16;
+    s.order.mixed = !s.rush && s.count > 0 && Math.random() < 0.16;
     if (s.order.mixed) s.order.wrongFood = pickDifferentFood(s.order.food);
-    s.progress = 0; s.boostTime = 0; s.fever = 0; phase(s, "toShop");
+    if (X && s.pet === "cat" && !s.order._catApplied) {
+      s.order.fastLimit += 3;
+      s.order._catApplied = true;
+    }
+    s.progress = 0; s.boostTime = 0; s.fever = 0;
+    s.roadEvent = null; s.roadEventSpawnedLeg = ""; s.bundleLegJustFinished = false;
+    phase(s, "toShop");
     return true;
   }
   function unlockPremium(s, orderId) {
@@ -350,7 +477,10 @@
     s.order.premium = false;
     return true;
   }
-  function next(s) { s.wait = calendar(s).peak ? 1.5 : 5; phase(s, "dispatch"); }
+  function next(s) {
+    s.wait = s.rush ? 0.35 : (calendar(s).peak ? 1.5 : 5);
+    phase(s, "dispatch");
+  }
   function boostTier(s) {
     if (!traveling(s) || s.boostTime <= 0) return 0;
     if ((s.fever || 0) >= 80) return 3;
@@ -359,22 +489,89 @@
   }
   function tap(s) {
     if (!traveling(s)) return false;
+    const feverGain = (X && s.pet === "duck") ? 17.5 : 14;
     s.boostTime = Math.min(1.6, s.boostTime + 0.56);
-    s.fever = Math.min(100, (s.fever || 0) + 14);
+    s.fever = Math.min(100, (s.fever || 0) + feverGain);
     return "boost";
   }
   function speed(s) {
     if (!traveling(s)) return 0;
     const tier = boostTier(s);
     const boostMult = tier === 3 ? 2.5 : tier === 2 ? 2.25 : tier === 1 ? 2.05 : 1;
-    return vehicle(s).speed * (1 + 0.12 * s.speedGear) * boostMult;
+    const rushMult = s.rush ? 1.2 : 1;
+    return vehicle(s).speed * (1 + 0.12 * s.speedGear) * boostMult * rushMult;
+  }
+
+  function maybeSpawnRoadEvent(s) {
+    if (!X || s.roadEvent || !traveling(s)) return;
+    if (!s.rush && s.count <= 0) return;
+    const legKey = `${s.order.id}:${s.phase}:${s.order.bundleLeg || 0}`;
+    if (s.roadEventSpawnedLeg === legKey) return;
+    if (s.progress < 0.25 || s.progress > 0.72) return;
+    s.roadEventSpawnedLeg = legKey;
+    if (Math.random() > (s.rush ? 0.72 : 0.55)) return;
+    const def = X.roadEventDefs[roll(X.roadEventDefs.length)];
+    s.roadEvent = {
+      id: Date.now() + roll(999),
+      type: def.type, label: def.label, desc: def.desc, icon: def.icon,
+      ttl: 3.6, maxTtl: 3.6, claimed: false
+    };
+  }
+
+  function claimRoadEvent(s) {
+    if (!X || !s.roadEvent || s.roadEvent.claimed || !traveling(s)) return null;
+    const ev = s.roadEvent;
+    ev.claimed = true;
+    s.roadEvent = null;
+    if (ev.type === "greenlight") {
+      s.fever = Math.min(100, (s.fever || 0) + 45);
+      s.boostTime = 1.6;
+      return { type: ev.type, text: "초록불 대시! 피버 +45", money: 0 };
+    }
+    if (ev.type === "tipcoin") {
+      const bonus = Math.round(350 * missionScale(s) / 50) * 50;
+      if (s.rush) {
+        s.rush.earnings += bonus;
+      } else {
+        s.money += bonus;
+        s.total += bonus;
+      }
+      return { type: ev.type, text: "행운의 팁 +₩" + bonus.toLocaleString("ko-KR"), money: bonus };
+    }
+    if (ev.type === "cheer") {
+      s.order.fastLimit += 5;
+      s.fever = 100;
+      s.boostTime = 1.6;
+      return { type: ev.type, text: "사장님 응원! 목표 +5초 & 피버 MAX!", money: 0 };
+    }
+    return null;
+  }
+
+  function hasPerk(s, id) {
+    return !!(s.perks?.[id] && s.perkEnabled?.[id] !== false);
   }
 
   function advance(s, dt) {
+    // Agency passive accrual (normal mode only)
+    if (X && !s.rush && s.agency) {
+      const rate = X.agencyRatePerMin(s);
+      if (rate > 0) s.agency.vault = (s.agency.vault || 0) + (rate / 60) * dt;
+      s.agency.lastTs = Date.now();
+    }
+
+    // Rush Hour countdown
+    if (s.rush && !s.rush.finished) {
+      s.rush.timeLeft = Math.max(0, s.rush.timeLeft - dt);
+      if (s.rush.timeLeft <= 0) {
+        finishRush(s);
+        return;
+      }
+    }
+
     const oldDay = calendar(s).day;
-    if (s.gender || s.count || s.phase !== "offer") s.minutes += dt * 1.2;
+    if (!s.rush && (s.gender || s.count || s.phase !== "offer")) s.minutes += dt * 1.2;
     const newDay = calendar(s).day;
-    if (newDay !== oldDay) {
+    if (!s.rush && newDay !== oldDay) {
       if (Array.isArray(s.dailyMissions)) {
         for (const m of s.dailyMissions) {
           if (m.progress >= m.target && !m.claimed) {
@@ -388,26 +585,56 @@
       s.dailyMissions = buildDailyMissions(s, newDay);
     }
     const block = Math.floor(s.minutes / 75);
-    if (block !== s.weatherBlock) { s.weatherBlock = block; s.rain = Math.random() < 0.33; }
+    if (!s.rush && block !== s.weatherBlock) { s.weatherBlock = block; s.rain = Math.random() < 0.33; }
     s.phaseTime += dt;
     if (s.phase !== "offer" && s.phase !== "dispatch" && s.phase !== "result") s.order.age += dt;
     if (traveling(s)) {
-      const leg = s.phase === "toShop" ? s.order.pick : s.order.dist - s.order.pick;
+      const leg = s.phase === "toShop"
+        ? s.order.pick
+        : (s.order.bundleLeg === 2 ? Math.max(0.3, s.order.bundleLegDist || 0.45) : (s.order.dist - s.order.pick));
       s.progress = Math.min(1, s.progress + dt * speed(s) * 0.0055 / leg);
       s.boostTime = Math.max(0, s.boostTime - dt);
       const decayRate = s.boostTime < 1.15 ? 28 : 6;
       s.fever = Math.max(0, (s.fever || 0) - dt * decayRate);
-      if (s.progress >= 1) { s.boostTime = 0; s.fever = 0; phase(s, s.phase === "toShop" ? "shopArrive" : "park"); }
+      if (s.roadEvent) {
+        s.roadEvent.ttl -= dt;
+        if (s.roadEvent.ttl <= 0) s.roadEvent = null;
+      } else {
+        maybeSpawnRoadEvent(s);
+      }
+      if (s.progress >= 1) {
+        s.boostTime = 0; s.fever = 0; s.roadEvent = null;
+        phase(s, s.phase === "toShop" ? "shopArrive" : "park");
+      }
     } else {
       s.fever = 0;
-      if (s.phase === "dispatch" && s.phaseTime >= s.wait) { s.order = offer(s); phase(s, "offer"); }
+      if (s.phase === "dispatch" && s.phaseTime >= s.wait) {
+        const primary = offer(s);
+        s.order = primary;
+        populateOffers(s, primary, false);
+        phase(s, "offer");
+        if (s.rush) start(s);
+      }
       else if (s.phase === "waiting" && s.phaseTime >= s.wait) phase(s, s.order.mixed ? "mismatch" : "pickup");
       else if (s.phase === "parking" && s.phaseTime >= s.wait) phase(s, "entrance");
       else if (s.phase === "climb" && s.phaseTime >= s.wait) phase(s, "door");
+      else if (s.phaseTime >= 0.32) {
+        // Convenience perks & Rush Hour snappy automation
+        const autoPick = s.rush || hasPerk(s, "autoPickup");
+        const autoElev = s.rush || hasPerk(s, "elevatorPass");
+        const autoDoor = hasPerk(s, "smartDoor");
+        if (autoPick && s.phase === "shopArrive") act(s, "enter");
+        else if (autoPick && s.phase === "pickup") act(s, "pickup");
+        else if (autoPick && s.phase === "loaded") act(s, "depart");
+        else if (autoElev && s.phase === "park") act(s, "park");
+        else if (autoElev && s.phase === "entrance") act(s, "climb");
+        else if (autoDoor && s.phase === "door" && s.phaseTime >= 0.48) act(s, "door", s.order.flat);
+        else if (s.rush && s.phase === "result" && s.phaseTime >= 0.9) next(s);
+      }
     }
   }
 
-  function settle(s, lowScore = false) {
+  function settle(s, lowScore = false, requestChoice = undefined) {
     if (s.phase === "result") return;
     const o = s.order;
     const regular = regularTier(s, o.food);
@@ -418,16 +645,50 @@
     const comboRate = o.fast && s.combo >= 2 ? Math.min(0.25, (s.combo - 1) * 0.05) : 0;
     const tipRate = o.fast ? (s.tipGear || 0) * 0.06 : 0;
     const regularRate = !lowScore ? regular.tipRate : 0;
-    const bonusMult = 1 + comboRate + tipRate + regularRate;
+    const petObj = X && s.pet ? X.petById(s.pet) : null;
+    const petRate = (!lowScore && petObj) ? ((petObj.tipBonus || 0) + (petObj.fareBonus || 0)) : 0;
+    const bonusMult = 1 + comboRate + tipRate + regularRate + petRate;
     o.combo = s.combo;
     o.regularLevel = regular.level;
     o.bonusRate = Math.round((bonusMult - 1) * 100);
-    o.paid = Math.round(o.fare * (lowScore ? 0.65 : o.fixed ? 0.93 : 1) * bonusMult / 10) * 10;
+
+    // Optional customer request tip (only when explicitly matched via UI choice!)
+    o.requestTip = 0;
+    if (X && o.requestId && requestChoice && !lowScore) {
+      const req = X.requestById(o.requestId);
+      if (requestChoice === "match" && req) {
+        o.requestMatched = true;
+        o.requestTip = Math.round((req.tipBase * missionScale(s)) / 50) * 50;
+      } else if (requestChoice === "other") {
+        o.requestMatched = false;
+      }
+    }
+
+    o.paid = Math.round(o.fare * (lowScore ? 0.65 : o.fixed ? 0.93 : 1) * bonusMult / 10) * 10 + (o.requestTip || 0);
+    o.review = X ? X.generateReview(o, s) : null;
+    s.lastReview = o.review;
+
+    if (s.rush) {
+      s.rush.deliveries++;
+      s.rush.earnings += o.paid;
+      s.rush.combo = o.fast ? s.rush.combo + 1 : 0;
+      s.rush.bestCombo = Math.max(s.rush.bestCombo, s.rush.combo);
+      s.rush.lastBonusSec = 0;
+      if (o.fast) {
+        s.rush.timeLeft += 3;
+        s.rush.lastBonusSec = 3;
+      }
+      phase(s, "result");
+      return;
+    }
+
     s.money += o.paid; s.total += o.paid; s.count++; s.stars += o.score;
     s.lastResult = {
       regionName: o.regionName, themeId: o.themeId, shop: o.shop, food: o.food, name: o.name,
       pay: o.paid, score: o.score, time: Math.ceil(o.age), fast: o.fast, home: o.home, day: calendar(s).day,
-      rain: o.rain, peak: o.peak, premium: !!o.premium, vehicle: s.vehicle, combo: o.combo, bonusRate: o.bonusRate
+      rain: o.rain, peak: o.peak, premium: !!o.premium, special: o.special || null,
+      vehicle: s.vehicle, combo: o.combo, bonusRate: o.bonusRate, requestTip: o.requestTip || 0,
+      review: o.review
     };
     s.history.unshift(s.lastResult); s.history = s.history.slice(0, 40);
     recordDailyMissionProgress(s, o);
@@ -438,26 +699,50 @@
 
   function act(s, action, arg) {
     const p = s.phase, o = s.order;
-    const cookMult = Math.max(0.35, (1 - (s.cookGear || 0) * 0.11) * (1 - regularTier(s, o.food).cookCut));
-    const navMult = Math.max(0.42, 1 - (s.navGear || 0) * 0.11);
+    const cookScale = (o.special === "group" ? 1.3 : 1) * (s.rush ? 0.45 : 1);
+    const cookMult = Math.max(0.3, (1 - (s.cookGear || 0) * 0.11) * (1 - regularTier(s, o.food).cookCut)) * cookScale;
+    const navMult = Math.max(0.35, 1 - (s.navGear || 0) * 0.11) * (s.rush ? 0.45 : 1);
+    const elevMult = hasPerk(s, "elevatorPass") ? 0.45 : 1;
+
     if (action === "next" && (p === "offer" || p === "result")) next(s);
-    else if (action === "enter" && p === "shopArrive") { s.wait = (s.count && Math.random() < 0.26 ? 4.5 : 1.15) * cookMult; phase(s, "waiting"); }
+    else if (action === "enter" && p === "shopArrive") { s.wait = (!s.rush && s.count && Math.random() < 0.26 ? 4.5 : 1.15) * cookMult; phase(s, "waiting"); }
     else if (action === "exchange" && p === "mismatch") { o.mixed = false; s.wait = 1.7 * cookMult; phase(s, "waiting"); }
     else if (action === "pickup" && (p === "pickup" || p === "mismatch")) phase(s, "loaded");
     else if (action === "depart" && p === "loaded") { s.progress = 0; s.fever = 0; phase(s, "toHome"); }
     else if (action === "park" && p === "park") {
-      if (s.vehicle === "walk") phase(s, "entrance");
+      if (s.vehicle === "walk" || s.rush) phase(s, "entrance");
       else { s.wait = 1.25 * navMult; phase(s, "parking"); }
     }
-    else if (action === "climb" && p === "entrance") { s.wait = (1.3 + o.floor * 0.28) * navMult; phase(s, "climb"); }
+    else if (action === "climb" && p === "entrance") { s.wait = (1.3 + o.floor * 0.28) * navMult * elevMult; phase(s, "climb"); }
     else if (action === "door" && p === "door") { o.chosenFlat = Number(arg); o.wrong = o.chosenFlat !== o.flat; phase(s, "handoff"); }
-    else if (action === "deliver" && p === "handoff") { if (o.wrong || o.mixed || (!o.fixed && s.count > 0 && Math.random() < 0.09)) phase(s, "claim"); else settle(s); }
+    else if (action === "deliver" && p === "handoff") {
+      const randomClaim = !s.rush && !o.fixed && s.count > 0 && Math.random() < 0.09;
+      if (o.wrong || o.mixed || randomClaim) {
+        phase(s, "claim");
+      } else if (o.special === "bundle" && o.bundleLeg === 1) {
+        // Leg 1 of 2-stop bundle complete! Head immediately to 2nd address
+        o.bundleLeg = 2;
+        o.homeIndex = o.bundleHomeIndex;
+        o.home = o.bundleHome;
+        o.flat = o.bundleFlat;
+        o.floor = o.bundleFloor;
+        o.chosenFlat = 0;
+        o.wrong = false;
+        s.progress = 0;
+        s.fever = 0;
+        s.bundleLegJustFinished = true;
+        phase(s, "toHome");
+      } else {
+        settle(s, false, arg);
+      }
+    }
     else if (action === "fix" && p === "claim") { o.fixed = true; if (o.mixed) { o.mixed = false; s.progress = 0; phase(s, "toShop"); } else { o.wrong = false; phase(s, "door"); } }
     else if (action === "compensate" && p === "claim") settle(s, true);
   }
 
   function buyVehicle(s, id) {
     const v = vehicles.find(v => v.id === id); if (!v) return "";
+    if (s.rush) return "타임어택이 끝난 뒤 탈것을 바꿀 수 있어요.";
     if (!["offer", "result", "dispatch"].includes(s.phase)) return "배달을 마친 뒤 탈것을 바꿀 수 있어요.";
     if (!s.owned.includes(id)) { if (s.money < v.cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요."; s.money -= v.cost; s.owned.push(id); }
     s.vehicle = id; achievements.update(s); return v.name + " 장착 완료!";
@@ -468,6 +753,186 @@
     const level = s[key] || 0; if (level >= 5) return "최고 단계에 도달했어요.";
     const cost = gearCost(level); if (s.money < cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
     s.money -= cost; s[key] = level + 1; achievements.update(s); return "장비를 강화했어요!";
+  }
+
+  function buyPerk(s, id) {
+    if (!X) return "";
+    X.ensureState(s);
+    const p = X.perks.find(item => item.id === id);
+    if (!p) return "";
+    if (s.perks[id]) {
+      s.perkEnabled[id] = !s.perkEnabled[id];
+      return p.name + (s.perkEnabled[id] ? " 활성화!" : " 일시 중지");
+    }
+    if (s.money < p.cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
+    s.money -= p.cost;
+    s.perks[id] = true;
+    s.perkEnabled[id] = true;
+    return p.name + " 구매 완료!";
+  }
+
+  function buyPet(s, id) {
+    if (!X) return "";
+    X.ensureState(s);
+    if (!id || id === "none") { s.pet = null; return "동행 펫을 쉬게 했어요."; }
+    const pet = X.petById(id); if (!pet) return "";
+    if (!s.ownedPets.includes(id)) {
+      if (s.money < pet.cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
+      s.money -= pet.cost;
+      s.ownedPets.push(id);
+      s.pet = id;
+      return pet.name + " 입양 & 동행 완료!";
+    }
+    s.pet = s.pet === id ? null : id;
+    return s.pet ? pet.name + "와 함께 달려요!" : pet.name + " 휴식 중";
+  }
+
+  function buyCharm(s, id) {
+    if (!X) return "";
+    X.ensureState(s);
+    if (!id || id === "none") { s.charm = null; return "장식을 해제했어요."; }
+    const charm = X.charmById(id); if (!charm) return "";
+    if (!s.ownedCharms.includes(id)) {
+      if (s.money < charm.cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
+      s.money -= charm.cost;
+      s.ownedCharms.push(id);
+      s.charm = id;
+      return charm.name + " 구매 & 장착 완료!";
+    }
+    s.charm = s.charm === id ? null : id;
+    return s.charm ? charm.name + " 장착 완료!" : charm.name + " 해제했어요.";
+  }
+
+  function buySkin(s, id) {
+    if (!X) return "";
+    X.ensureState(s);
+    const skin = X.skinById(id); if (!skin) return "";
+    if (!s.ownedSkins.includes(id)) {
+      if (s.money < skin.cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
+      s.money -= skin.cost;
+      s.ownedSkins.push(id);
+    }
+    s.skin = id;
+    return skin.name + " 스타일 적용!";
+  }
+
+  function claimAttendance(s, date = new Date()) {
+    if (!X) return null;
+    const res = X.claimAttendance(s, missionScale(s), date);
+    if (res) achievements.update(s);
+    return res;
+  }
+
+  function attendanceAvailable(s, date = new Date()) {
+    return X ? X.canClaimAttendance(s, date) : false;
+  }
+
+  function hireHelper(s, id) {
+    if (!X) return "";
+    X.ensureState(s);
+    const helper = X.agencyHelpers.find(h => h.id === id); if (!helper) return "";
+    const current = s.agency.staff[id] || 0;
+    if (current >= helper.max) return "최대 인원을 고용했어요!";
+    const cost = X.helperCost(helper, current);
+    if (s.money < cost) return "잔액이 부족해요. 배달로 운임을 모아 보세요.";
+    s.money -= cost;
+    s.agency.staff[id] = current + 1;
+    s.agency.lastTs = Date.now();
+    return `${helper.name} ${current + 1}호 채용 완료!`;
+  }
+
+  function collectAgency(s) {
+    if (!X) return 0;
+    X.ensureState(s);
+    const amount = Math.floor(s.agency.vault || 0);
+    if (amount <= 0) return 0;
+    s.agency.vault -= amount;
+    s.money += amount;
+    s.total += amount;
+    achievements.update(s);
+    return amount;
+  }
+
+  function collectOffline(s) {
+    if (!X) return 0;
+    X.ensureState(s);
+    const amount = Math.floor(s.agency.pendingOffline || 0);
+    if (amount <= 0) return 0;
+    s.agency.pendingOffline = 0;
+    s.agency.pendingMins = 0;
+    s.money += amount;
+    s.total += amount;
+    achievements.update(s);
+    return amount;
+  }
+
+  function startRush(s) {
+    if (!X || !s.gender || s.rush) return false;
+    s._normalBackup = {
+      phase: s.phase, order: s.order, offers: s.offers, selectedOfferIndex: s.selectedOfferIndex,
+      phaseTime: s.phaseTime, progress: s.progress, boostTime: s.boostTime, fever: s.fever,
+      combo: s.combo, wait: s.wait, roadEvent: null
+    };
+    s.rush = {
+      timeLeft: 120, duration: 120, deliveries: 0, earnings: 0,
+      combo: 0, bestCombo: 0, lastBonusSec: 0, finished: false, result: null
+    };
+    s.combo = 0;
+    s.order = buildOrderObject(s, { allowPremium: false, short: true });
+    s.offers = [s.order];
+    s.selectedOfferIndex = 0;
+    phase(s, "offer");
+    start(s);
+    return true;
+  }
+
+  function restoreNormalFromRush(s) {
+    if (s._normalBackup) {
+      Object.assign(s, s._normalBackup);
+      s._normalBackup = null;
+    }
+    s.roadEvent = null;
+  }
+
+  function finishRush(s) {
+    if (!s.rush || s.rush.finished) return null;
+    const r = s.rush;
+    r.finished = true;
+    X?.ensureState(s);
+    const prevBest = s.rushBest?.earnings || 0;
+    const isNewRecord = r.earnings > prevBest && r.earnings > 0;
+    const payout = Math.round(r.earnings * 0.35 / 100) * 100;
+    const recordBonus = isNewRecord ? 5000 : 0;
+    const totalBonus = payout + recordBonus;
+    if (isNewRecord) {
+      s.rushBest = {
+        earnings: r.earnings,
+        deliveries: r.deliveries,
+        bestCombo: r.bestCombo,
+        vehicle: s.vehicle,
+        regionName: s.regionName,
+        date: X ? X.localDateKey() : ""
+      };
+    }
+    const summary = {
+      deliveries: r.deliveries, earnings: r.earnings, bestCombo: r.bestCombo,
+      payout, recordBonus, totalBonus, isNewRecord
+    };
+    r.result = summary;
+    restoreNormalFromRush(s);
+    s.money += totalBonus;
+    s.total += totalBonus;
+    achievements.update(s);
+    s.rush = null;
+    s.lastRushSummary = summary;
+    return summary;
+  }
+
+  function cancelRush(s) {
+    if (!s.rush) return false;
+    restoreNormalFromRush(s);
+    s.rush = null;
+    return true;
   }
 
   function claimMission(s, id) {
@@ -509,6 +974,9 @@
     fresh, load, save, reset, vehicles, vehicle, gears, calendar, rating, start, unlockPremium, useRegularFare, premiumMultiplier,
     tap, boostTier, speed, advance, act, traveling, buyVehicle, buyGear, gearCost,
     claimMission, missionsAvailable, ensureDailyMissions, codexMilestones, claimCodex, codexAvailable, regularTier,
-    foods, foodById, shopName, themes, theme, presetRegions, cleanRegion, placeFor, setRegion, setTheme
+    foods, foodById, shopName, themes, theme, presetRegions, cleanRegion, placeFor, setRegion, setTheme,
+    missionScale, selectOffer, ensureOffers, claimRoadEvent, hasPerk, buyPerk, buyPet, buyCharm, buySkin,
+    claimAttendance, attendanceAvailable, hireHelper, collectAgency, collectOffline,
+    startRush, finishRush, cancelRush
   };
 })();

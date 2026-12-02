@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application' version '8.13.0'
 }
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 android {
     namespace 'com.mytears.taptaprider'
     compileSdk 35
@@ -10,13 +16,37 @@ android {
         applicationId 'com.mytears.taptaprider'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '0.3.1'
+        versionCode 9
+        versionName '0.4.1'
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            release {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {
         debug {
             applicationIdSuffix '.test'
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-3940256099942544~3347511713']
+            buildConfigField 'String', 'REWARDED_AD_UNIT_ID', '"ca-app-pub-3940256099942544/5224354917"'
+        }
+        release {
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            }
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-6687461927076635~6381170858']
+            buildConfigField 'String', 'REWARDED_AD_UNIT_ID', '"ca-app-pub-6687461927076635/1128844178"'
         }
     }
 

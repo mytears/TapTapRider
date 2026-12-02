@@ -398,14 +398,100 @@
     ellipse(c, hand[0], hand[1], 3.5, 4.0, far ? skinShad : skinLit, ink, 1.2, -0.45);
   }
 
-  function torso(c, female, elbow, hand, headTilt, t, bagSwing = 0) {
-    transform(c, 0, 0, 1, bagSwing, () => layer(c, "courier-bag-v4", -50, -52, 48, 60, bag));
+  const petSpriteIndex = { corgi: 0, cat: 1, duck: 2, shiba: 3 };
+  const charmSpriteIndex = { sprout: 4, ribbon: 5, wings: 6, crown: 7 };
+
+  function drawBagCharm(c, charm, t) {
+    if (charm !== "wings") return;
+    const flap = Math.sin(t / 140) * 0.08;
+    transform(c, -30, -24, 1, flap, () => {
+      if (!painted?.petOrCharm(c, 6, 0, 0, 28, 26, false)) {
+        ellipse(c, 0, 0, 10, 6, rimGold, ink, 1.2);
+      }
+    });
+  }
+
+  function drawHeadCharm(c, charm, t) {
+    if (!charm || charm === "wings") return;
+    const idx = charmSpriteIndex[charm];
+    if (idx === undefined) return;
+    const sway = Math.sin(t / 190) * (charm === "sprout" ? 0.12 : 0.04);
+    const pos = charm === "crown" ? [0, -33, 25, 19] : charm === "ribbon" ? [-15, -24, 24, 22] : [2, -36, 26, 20];
+    transform(c, pos[0], pos[1], 1, sway, () => {
+      if (!painted?.petOrCharm(c, idx, 0, 0, pos[2], pos[3], false)) {
+        ellipse(c, 0, 0, 8, 6, charm === "sprout" ? mint : charm === "ribbon" ? coral : brass, ink, 1.1);
+      }
+    });
+  }
+
+  function drawVehicleCharm(c, charm, v, t) {
+    if (!charm) return;
+    const idx = charmSpriteIndex[charm];
+    if (idx === undefined) return;
+    const sway = Math.sin(t / 170) * 0.08;
+    const anchor = v === "car"
+      ? (charm === "wings" ? [46, 93, 28, 25] : [86, 40, 26, 20])
+      : (charm === "wings" ? [68, 92, 30, 26] : [116, 61, 25, 20]);
+    transform(c, anchor[0], anchor[1], 1, sway, () => {
+      painted?.petOrCharm(c, idx, 0, 0, anchor[2], anchor[3], false);
+    });
+  }
+
+  function drawCompanionPet(c, petId, v, moving, boost, t) {
+    const idx = petSpriteIndex[petId];
+    if (idx === undefined) return;
+    const hop = v === "walk"
+      ? Math.abs(Math.sin(t / (boost ? 95 : 145))) * (moving ? 5.5 : 1.0)
+      : Math.sin(t / (boost ? 120 : 190)) * (moving ? 1.8 : 0.8);
+    // [x, y (bottom), maxW, maxH, bubble?]
+    const spots = {
+      walk: [36, 140, 34, 38, false],
+      bike: [137, 81, 30, 34, false],
+      ebike: [34, 92, 32, 36, false],
+      kickboard: [48, 121, 30, 34, false],
+      moto: [31, 67, 32, 36, false],
+      sport: [29, 86, 30, 34, false],
+      car: [64, 54, 32, 36, false],
+      rocket: [78, 76, 31, 35, true]
+    };
+    const [x, y, mw, mh, bubble] = spots[v] || spots.walk;
+    c.save();
+    if (v === "walk") {
+      ellipse(c, x, 142, 11, 2.8, "rgba(71,44,54,0.32)");
+    }
+    if (!painted?.petOrCharm(c, idx, x, y - hop, mw, mh, true)) {
+      ellipse(c, x, y - hop - 12, 11, 12, "#f2b86d", ink, 1.3);
+    }
+    if (bubble) {
+      // Cute translucent glass space dome for rocket companion pet!
+      c.beginPath();
+      c.arc(x + 1, y - hop - mh * 0.48, 19, 0, TAU);
+      c.fillStyle = "rgba(218, 246, 255, 0.24)";
+      c.fill();
+      c.strokeStyle = "rgba(255, 252, 236, 0.85)";
+      c.lineWidth = 1.6;
+      c.stroke();
+      c.beginPath();
+      c.arc(x - 5, y - hop - mh * 0.62, 5, -Math.PI * 0.85, -Math.PI * 0.25);
+      c.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      c.lineWidth = 1.8;
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function torso(c, female, elbow, hand, headTilt, t, bagSwing = 0, charm = null) {
+    transform(c, 0, 0, 1, bagSwing, () => {
+      layer(c, "courier-bag-v4", -50, -52, 48, 60, bag);
+      drawBagCharm(c, charm, t);
+    });
     layer(c, "courier-jacket-v4-" + female, -22, -50, 46, 58, b => jacket(b, female));
     painted?.straps(c);
     arm(c, elbow, hand, female, false);
     transform(c, 4, -57, 1, headTilt, () => {
       const blink = Math.max(0, 1 - Math.abs(((t + 1400) % 4200) - 2070) / 370);
       face(c, female, blink);
+      drawHeadCharm(c, charm, t);
     });
   }
 
@@ -450,7 +536,7 @@
     return { ankle, angle, swing: (contactX - center) / (travel * 0.5) };
   }
 
-  function walker(c, female, moving, boost, t, stride) {
+  function walker(c, female, moving, boost, t, stride, charm = null) {
     const { distance, mix } = gaitClock(c.canvas, t, stride, moving, boost);
     const p = ((distance / cycleDistance) % 1 + 1) % 1, hx = 88;
     const hy = moving ? 98.5 - 2.9 * (0.5 - 0.5 * Math.cos(2 * TAU * p)) : 96.8 + Math.sin(t / 820) * 0.6;
@@ -475,7 +561,7 @@
       const elbow = moving ? [5 - swing * 9, -17 - Math.abs(swing) * 1.5] : [6, -16];
       const hand = moving ? [9 - swing * 16, -7 - Math.max(0, -swing) * (12 + mix * 3)] : [8, -4];
       const recoil = moving ? Math.sin(2 * TAU * p - 0.7) * (0.014 + 0.009 * mix) : 0;
-      torso(c, female, elbow, hand, moving ? -0.03 - 0.018 * Math.sin(p * TAU) : -0.035, t, recoil);
+      torso(c, female, elbow, hand, moving ? -0.03 - 0.018 * Math.sin(p * TAU) : -0.035, t, recoil, charm);
     });
   }
 
@@ -698,7 +784,7 @@
     if (boost) glow(c, 12, 112, 10, "rgba(255,214,138,0.55)");
   }
 
-  function riding(c, female, v, moving, boost, t) {
+  function riding(c, female, v, moving, boost, t, charm = null) {
     const motor = v === "moto" || v === "sport", kick = v === "kickboard";
     const turn = moving ? t / (boost ? 78 : 140) : -0.28;
     const bump = moving ? Math.sin(t / 165) * (boost ? 1.15 : 0.75) : Math.sin(t / 830) * 0.28;
@@ -736,7 +822,7 @@
         const elbow = kick
           ? [(hand[0]-8)/2,(hand[1]-33)/2+2.5]
           : [hand[0] * 0.49 + 3, hand[1] * 0.44 - 9];
-        transform(c, hx, hy, sc, lean, () => torso(c, female, elbow, hand, -lean * 0.65, t));
+        transform(c, hx, hy, sc, lean, () => torso(c, female, elbow, hand, -lean * 0.65, t, 0, charm));
       });
     });
   }
@@ -1433,17 +1519,48 @@
     });
   }
 
+  function drawPet(canvas, id) {
+    const c = surface(canvas, 96, 88, 3);
+    const idx = petSpriteIndex[id];
+    if (idx === undefined || !painted?.petOrCharm(c, idx, 48, 46, 76, 76, false)) {
+      ellipse(c, 48, 48, 22, 22, "#f2b86d", ink, 1.8);
+    }
+  }
+
+  function drawCharm(canvas, id) {
+    const c = surface(canvas, 96, 88, 3);
+    const idx = charmSpriteIndex[id];
+    if (idx === undefined || !painted?.petOrCharm(c, idx, 48, 45, 74, 70, false)) {
+      ellipse(c, 48, 46, 20, 16, rimGold, ink, 1.8);
+    }
+  }
+
   function drawRider(canvas, opts = {}) {
     const c = surface(canvas, 180, 148, 3), v = aliases[opts.vehicle] || opts.vehicle || "walk";
     const female = opts.gender === "female", moving = !!opts.moving, boost = !!opts.boost, t = Number(opts.time) || 0;
-    if (v === "car") car(c, female, moving ? t / (boost ? 76 : 112) : 0, true, t, boost);
-    else if (v === "rocket") transform(c, 0, Math.sin(t / 390) * (moving ? 2.0 : 1.0), 1, moving && boost ? -0.03 : 0, () => rocket(c, female, t, true, boost));
-    else if (["bike", "kickboard", "ebike", "moto", "sport"].includes(v)) riding(c, female, v, moving, boost, t);
-    else walker(c, female, moving, boost, t, opts.stride);
+    const pet = opts.pet || null, charm = opts.charm || null, skin = opts.skin || "default";
+    const skinObj = skin !== "default" ? window.RiderExtras?.skinById?.(skin) : null;
+    c.save();
+    if (skinObj?.filter) c.filter = skinObj.filter;
+    if (v === "car") {
+      car(c, female, moving ? t / (boost ? 76 : 112) : 0, true, t, boost);
+      if (charm) drawVehicleCharm(c, charm, "car", t);
+    } else if (v === "rocket") {
+      transform(c, 0, Math.sin(t / 390) * (moving ? 2.0 : 1.0), 1, moving && boost ? -0.03 : 0, () => {
+        rocket(c, female, t, true, boost);
+        if (charm) drawVehicleCharm(c, charm, "rocket", t);
+      });
+    } else if (["bike", "kickboard", "ebike", "moto", "sport"].includes(v)) {
+      riding(c, female, v, moving, boost, t, charm);
+    } else {
+      walker(c, female, moving, boost, t, opts.stride, charm);
+    }
+    c.restore();
+    if (pet) drawCompanionPet(c, pet, v, moving, boost, t);
   }
 
   const ready = (painted?.ready || Promise.resolve()).then(() => {
     layers.clear(); foodCache.clear();
   });
-  window.RiderArt = { drawRider, drawFood, drawTransport, drawFoodEmblem, ready };
+  window.RiderArt = { drawRider, drawFood, drawTransport, drawFoodEmblem, drawPet, drawCharm, ready };
 })();

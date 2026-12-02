@@ -41,13 +41,19 @@
     const pickupWorldX = door * tileWidth;
     const pickupLength = order.pick * strideUnitsPerKm;
     const deliveryLength = (order.dist - order.pick) * strideUnitsPerKm;
-    const startScreenX = terrain.w * 0.23;
-    const pickupScreenX = startScreenX + Math.min(terrain.w * 0.15, pickupLength * spriteScale * 0.22);
-    const endScreenX = pickupScreenX + Math.min(terrain.w * 0.20, deliveryLength * spriteScale * 0.22);
+    const portrait = terrain.w < terrain.h * 1.25;
+    const startScreenX = terrain.w * (portrait ? 0.36 : 0.23);
+    const pickupScreenX = portrait
+      ? terrain.w * 0.56
+      : startScreenX + Math.min(terrain.w * 0.15, pickupLength * spriteScale * 0.22);
+    const deliveryStartX = portrait ? terrain.w * 0.42 : pickupScreenX;
+    const endScreenX = portrait
+      ? terrain.w * 0.58
+      : pickupScreenX + Math.min(terrain.w * 0.20, deliveryLength * spriteScale * 0.22);
 
     const delivery = phase === "toHome";
     const t = phase === "shopArrive" ? 1 : phase === "toShop" || delivery ? progress : 0;
-    const startX = delivery ? pickupScreenX : startScreenX;
+    const startX = delivery ? deliveryStartX : startScreenX;
     const endX = delivery ? endScreenX : pickupScreenX;
     const feetX = startX + (endX - startX) * t;
     const stride = t * (delivery ? deliveryLength : pickupLength);

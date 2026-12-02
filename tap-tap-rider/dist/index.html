@@ -5,51 +5,150 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fffef9">
   <title>탭탭 라이더 · TAP TAP RIDER</title>
+  <meta name="description" content="우리 동네 이름으로 간판과 맛집이 바뀌는 힐링 배달 게임! 도보에서 로켓까지 탈것을 업그레이드하고 동행 펫과 함께 달려보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="탭탭 라이더 · 우리 동네 배달 성장 게임">
+  <meta property="og:description" content="내 동네 이름으로 바뀌는 상점 거리! 도보 배달부터 로켓 특송, 동행 펫, 20종 맛집 도감, 2분 타임어택까지 지금 바로 달려보세요.">
+  <meta property="og:image" content="assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="탭탭 라이더 · 우리 동네 배달 성장 게임">
+  <meta name="twitter:description" content="우리 동네 이름으로 간판과 맛집이 바뀌는 힐링 배달 게임! 도보에서 로켓까지 업그레이드해 보세요.">
+  <meta name="twitter:image" content="assets/og-card.png">
   <link rel="icon" href="assets/helmet.png?v=2">
   <link rel="preload" href="assets/jua.ttf?v=3" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/suit.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="game.css?v=12">
-  <script defer src="painted-art.js?v=9"></script>
-  <script defer src="art.js?v=9"></script>
-  <script defer src="visuals.js?v=4"></script>
-  <script defer src="sound.js?v=14"></script>
+  <link rel="stylesheet" href="game.css?v=17">
+  <script defer src="painted-art.js?v=10"></script>
+  <script defer src="art.js?v=10"></script>
+  <script defer src="visuals.js?v=5"></script>
+  <script defer src="sound.js?v=15"></script>
   <script defer src="achievements.js?v=11"></script>
+  <script defer src="extras.js?v=1"></script>
   <script defer src="ads.js?v=10"></script>
-  <script defer src="model.js?v=14"></script>
-  <script defer src="streets.js?v=5"></script>
-  <script defer src="game.js?v=14"></script>
+  <script defer src="model.js?v=15"></script>
+  <script defer src="receipt.js?v=1"></script>
+  <script defer src="streets.js?v=6"></script>
+  <script defer src="game.js?v=16"></script>
 </head>
 <body>
 <main id="game">
   <header class="topbar">
-    <div class="brand"><img src="assets/helmet.png?v=2" alt=""><div><h1>탭탭 <span>라이더</span></h1><small>TAP TAP RIDER</small></div></div>
-    <div class="clock-box"><b id="day">DAY 01</b><span id="clock">금요일 18:20</span><i></i><span id="weather"></span></div>
-    <div class="balances"><span class="money"><i data-icon="coin"></i><b id="wallet">₩0</b></span><span class="rating"><i data-icon="star"></i><b id="rating">5.0</b></span><button class="icon-button gear" data-action="settings" aria-label="설정" title="설정"><i data-icon="settings"></i></button></div>
+    <div class="brand">
+      <img src="assets/helmet.png?v=2" alt="">
+      <div class="brand-copy">
+        <h1>탭탭 <span>라이더</span></h1>
+      </div>
+      <button type="button" class="rank-pill" id="rank-pill" data-action="receipt" title="배달 정산 영수증 보기">견습 라이더</button>
+    </div>
+    <div class="balances">
+      <span class="money"><i data-icon="coin"></i><b id="wallet">₩0</b></span>
+      <span class="rating"><i data-icon="star"></i><b id="rating">5.0</b></span>
+      <button type="button" class="icon-button" data-action="mute" id="mute" aria-label="전체 소리" title="전체 소리"><i data-icon="volume"></i></button>
+      <button type="button" class="icon-button gear" data-action="settings" aria-label="설정" title="설정"><i data-icon="settings"></i></button>
+    </div>
   </header>
+
   <section class="world" id="world" aria-label="배달 게임 화면">
-    <div class="view" id="view"><div id="street-strip" class="street-strip" role="img" hidden></div><div id="shop-wall-sign" class="shop-wall-sign" hidden aria-hidden="true"><canvas id="shop-wall-emblem"></canvas><strong id="shop-wall-name"></strong></div></div><div class="light" id="light"></div><canvas id="particles" aria-hidden="true"></canvas>
-    <div class="location"><i data-icon="pin"></i><div><small id="loc-code">DELIVERY ZONE</small><strong id="loc-name"></strong></div></div>
-    <button class="minimap" data-action="map" aria-label="경로 지도 확대"><span class="map-heading"><span><i data-icon="map"></i> 미니맵</span><i data-icon="expand"></i></span><canvas id="map" width="528" height="246"></canvas></button>
+    <div class="view" id="view">
+      <div id="street-strip" class="street-strip" role="img" hidden></div>
+      <div id="shop-wall-sign" class="shop-wall-sign" hidden aria-hidden="true">
+        <canvas id="shop-wall-emblem"></canvas>
+        <strong id="shop-wall-name"></strong>
+      </div>
+    </div>
+    <div class="light" id="light"></div>
+    <canvas id="particles" aria-hidden="true"></canvas>
+    <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+
+    <div class="world-top-left">
+      <div class="location">
+        <div class="clock-box">
+          <b id="day">DAY 01</b>
+          <span id="clock">금요일 18:20</span>
+          <i></i>
+          <span id="weather"></span>
+        </div>
+        <div class="loc-row">
+          <i data-icon="pin"></i>
+          <div>
+            <small id="loc-code">DELIVERY ZONE</small>
+            <strong id="loc-name"></strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="world-top-right">
+      <button type="button" class="minimap" data-action="map" aria-label="경로 지도 확대">
+        <span class="map-heading"><span><i data-icon="map"></i> 지도</span><i data-icon="expand"></i></span>
+        <canvas id="map" width="528" height="246"></canvas>
+      </button>
+      <button type="button" class="vault-pill" id="vault-pill" data-action="collectVault" hidden title="알바 대행사 수익 수령">
+        <i data-icon="users"></i><b id="vault-amount">+₩0</b>
+      </button>
+      <button type="button" class="scene-mission" id="scene-mission" data-action="quickMission">
+        <span class="mission-symbol"><i data-icon="flag"></i></span>
+        <span><small>보상 도착</small><strong id="quick-mission">빠른 배달 3회</strong></span>
+        <b id="quick-count">0/3</b>
+      </button>
+    </div>
+
+    <div class="rush-hud" id="rush-hud" hidden>
+      <span class="rush-badge"><i data-icon="bolt"></i> 타임어택</span>
+      <strong id="rush-timer">02:00</strong>
+      <span id="rush-stats">0건 · ₩0</span>
+      <button type="button" class="rush-stop" data-action="cancelRush" aria-label="타임어택 종료">종료</button>
+    </div>
+
+    <button type="button" class="road-event-btn" id="road-event" data-action="roadEvent" hidden>
+      <span class="road-event-ico" id="road-event-ico"></span>
+      <span><strong id="road-event-title">초록불 타이밍!</strong><small id="road-event-desc">탭해서 보너스 획득!</small></span>
+      <i class="road-event-bar"><b id="road-event-fill"></b></i>
+    </button>
+
     <div id="place-marker" class="place-marker"><i data-icon="store"></i><span id="marker-text">픽업</span></div>
-    <div id="player" class="player"><span class="player-arrow"></span><div class="player-shadow"></div><canvas id="hero" width="90" height="74" aria-label="배달 라이더"></canvas></div>
-    <button class="scene-mission" id="scene-mission" data-action="missions"><span class="mission-symbol"><i data-icon="flag"></i></span><span><small>오늘의 미션</small><strong id="quick-mission">빠른 배달 3회</strong></span><b id="quick-count">0/3</b></button>
+    <div id="player" class="player">
+      <span class="player-arrow"></span>
+      <div class="player-shadow"></div>
+      <canvas id="hero" width="90" height="74" aria-label="배달 라이더"></canvas>
+    </div>
     <span class="scene-note" id="scene-note" role="status"></span>
     <div class="wipe" id="wipe" aria-hidden="true"></div>
   </section>
+
   <section class="console" aria-label="배달 조작">
+    <div class="condition" aria-label="라이더 상태">
+      <div class="cond-left">
+        <b id="ride-type" class="small-tag">도보</b>
+        <b id="combo-badge" class="combo-badge" hidden>0 COMBO</b>
+      </div>
+      <div class="fever-box">
+        <div class="fever-head"><span id="fever-label">부스트 피버</span></div>
+        <div class="fever-gauge" aria-hidden="true"><div id="fever-fill"></div></div>
+      </div>
+      <div class="speed-label"><strong><b id="speed">0.0</b> <small>km/h</small></strong></div>
+    </div>
     <article class="panel order-panel" id="order-panel" aria-live="polite"></article>
-    <article class="panel condition"><div class="panel-heading"><span><i data-icon="pulse"></i>라이더 상태</span><b id="ride-type" class="small-tag">도보</b></div>
-      <div class="fever-box"><div class="fever-head"><span id="fever-label">부스트 피버</span><b id="combo-badge" class="combo-badge" hidden>0 COMBO</b></div><div class="fever-gauge" aria-hidden="true"><div id="fever-fill"></div></div></div>
-      <div class="speed-label"><span>현재 속도</span><strong><b id="speed">0.0</b> <small>km/h</small></strong></div>
-    </article>
-    <button class="boost-panel" id="boost" data-action="boost" aria-disabled="true"><span class="bolt"><i data-icon="bolt"></i></span><strong id="boost-title">탭 부스트</strong><small id="boost-hint"><kbd>SPACE</kbd> 또는 탭</small></button>
+    <button type="button" class="boost-panel" id="boost" data-action="boost" aria-disabled="true">
+      <span class="bolt"><i data-icon="bolt"></i></span>
+      <span class="boost-copy">
+        <strong id="boost-title">탭 부스트</strong>
+        <small id="boost-hint">화면 아무 데나 탭 · <kbd>SPACE</kbd></small>
+      </span>
+    </button>
   </section>
+
   <nav class="dock" aria-label="게임 메뉴">
-    <div class="nav-items"><button class="active" data-action="home"><i data-icon="radio"></i><span>배달</span></button><button data-action="garage"><i data-icon="garage"></i><span>차고</span></button><button data-action="missions"><i data-icon="flag"></i><span>미션</span><span id="claim-dot" hidden></span></button><button data-action="achievements"><i data-icon="star"></i><span>업적</span><span id="achievement-dot" hidden></span></button><button data-action="history"><i data-icon="history"></i><span>기록</span><span id="codex-dot" hidden></span></button></div>
-    <div class="utilities"><button data-action="mute" id="mute" title="전체 소리" aria-label="전체 소리"><i data-icon="volume"></i></button><button data-action="fullscreen" title="전체 화면" aria-label="전체 화면"><i data-icon="fullscreen"></i></button></div>
+    <div class="nav-items">
+      <button type="button" class="active" data-action="home"><i data-icon="radio"></i><span>배달</span></button>
+      <button type="button" data-action="garage"><i data-icon="garage"></i><span>차고</span><span id="garage-dot" hidden></span></button>
+      <button type="button" data-action="missions"><i data-icon="flag"></i><span>미션</span><span id="claim-dot" hidden></span></button>
+      <button type="button" data-action="achievements"><i data-icon="star"></i><span>업적</span><span id="achievement-dot" hidden></span></button>
+      <button type="button" data-action="history"><i data-icon="history"></i><span>기록</span><span id="codex-dot" hidden></span></button>
+    </div>
   </nav>
 </main>
-<dialog id="dialog"><section class="modal"><header><div><small id="modal-kicker"></small><h2 id="modal-title"></h2></div><button data-action="close" class="icon-button" aria-label="닫기"><i data-icon="x"></i></button></header><div id="modal-content"></div></section></dialog>
+<dialog id="dialog"><section class="modal"><header><div><small id="modal-kicker"></small><h2 id="modal-title"></h2></div><button type="button" data-action="close" class="icon-button" aria-label="닫기"><i data-icon="x"></i></button></header><div id="modal-content"></div></section></dialog>
 <noscript>게임을 플레이하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
 </body>
 </html>

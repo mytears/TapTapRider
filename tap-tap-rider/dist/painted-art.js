@@ -9,10 +9,11 @@
     heads: [[65,44,514,515],[657,46,538,542],[65,649,514,515],[657,651,538,542]],
     rider: [[52,15,284,328],[388,17,324,332],[793,11,242,337],[1152,27,235,315],[119,374,129,336],[478,373,128,335],[858,383,103,324],[1204,386,140,313],[105,738,164,334],[469,737,133,331],[739,820,326,177],[1102,748,324,308]],
     vehicles: [[14,199,353,186],[385,121,376,290],[795,105,308,302],[1152,145,382,257],[19,624,349,276],[391,648,366,251],[773,637,370,255],[1164,665,360,199]],
-    foods: [[4,45,276,224],[290,48,270,221],[570,26,264,243],[848,13,264,254],[1126,36,272,226],[5,340,275,190],[298,319,246,211],[561,322,275,223],[843,290,268,259],[1122,316,277,223],[5,605,275,212],[287,584,270,242],[567,564,267,261],[844,584,265,240],[1122,565,276,257],[5,881,275,206],[286,882,274,198],[568,880,268,211],[845,868,266,228],[1142,848,232,257]]
+    foods: [[4,45,276,224],[290,48,270,221],[570,26,264,243],[848,13,264,254],[1126,36,272,226],[5,340,275,190],[298,319,246,211],[561,322,275,223],[843,290,268,259],[1122,316,277,223],[5,605,275,212],[287,584,270,242],[567,564,267,261],[844,584,265,240],[1122,565,276,257],[5,881,275,206],[286,882,274,198],[568,880,268,211],[845,868,266,228],[1142,848,232,257]],
+    pets: [[30,50,254,315],[348,62,254,304],[683,77,216,296],[953,52,270,320],[49,561,226,169],[373,543,212,203],[691,529,215,209],[1000,574,202,140]]
   };
   const foodIds = ["burger","pizza","chicken","noodles","sushi","tteokbokki","sandwich","jjajang","ramen","tonkatsu","gimbap","bibimbap","kimchistew","jokbal","malatang","pasta","curry","taco","bakery","bingsu"];
-  const ready = Promise.all(Object.entries({rider:"rider-parts-v5.png",heads:"rider-heads-v6.png",backpack:"courier-backpack-v9.png",vehicles:"vehicles-v5.png",foods:"foods-v5.png"}).map(([key,file]) => new Promise(resolve => {
+  const ready = Promise.all(Object.entries({rider:"rider-parts-v5.png",heads:"rider-heads-v6.png",backpack:"courier-backpack-v9.png",vehicles:"vehicles-v5.png",foods:"foods-v5.png",pets:"pets-v1.png"}).map(([key,file]) => new Promise(resolve => {
     const img = new Image();
     img.onload = () => { sheets[key] = img; resolve(true); };
     // Keep the original artwork available if an atlas cannot load.
@@ -269,5 +270,14 @@
     const scale=Math.min(90/box[2],78/box[3]), w=box[2]*scale,h=box[3]*scale;
     return sprite(c,"foods",index,(96-w)/2,(88-h)/2,w,h);
   }
-  window.PaintedSprites={ready,face,bag,straps,jacket,sneaker,limbs,arm,vehicle,food,rides};
+  function petOrCharm(c, index, cx, cy, maxW, maxH, anchorBottom = false) {
+    if (!sheets.pets || !bounds.pets[index]) return false;
+    const box = bounds.pets[index];
+    const scale = Math.min(maxW / box[2], maxH / box[3]);
+    const w = box[2] * scale, h = box[3] * scale;
+    const x = cx - w / 2;
+    const y = anchorBottom ? cy - h : cy - h / 2;
+    return sprite(c, "pets", index, x, y, w, h);
+  }
+  window.PaintedSprites={ready,face,bag,straps,jacket,sneaker,limbs,arm,vehicle,food,petOrCharm,rides};
 })();

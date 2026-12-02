@@ -25,8 +25,8 @@ import java.util.Collections;
 /** A rewarded-ad bridge restricted to the bundled game's main frame. */
 final class RewardedAdsController {
     private static final String GAME_ORIGIN = "https://appassets.androidplatform.net";
-    // Official Google demo unit. It does not generate publisher revenue.
-    private static final String AD_UNIT = "ca-app-pub-3940256099942544/5224354917";
+    // Configured per buildType in build.gradle (test unit for debug, production unit for release).
+    private static final String AD_UNIT = BuildConfig.REWARDED_AD_UNIT_ID;
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Request active;
